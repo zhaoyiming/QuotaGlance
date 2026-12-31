@@ -24,6 +24,7 @@ enum Format {
 
     private static let relativeResetFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
+        formatter.calendar = BeijingTime.calendar
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.unitsStyle = .short
         return formatter
@@ -31,6 +32,7 @@ enum Format {
 
     private static let absoluteFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.timeZone = BeijingTime.zone
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 HH:mm"
         return formatter
@@ -51,6 +53,7 @@ enum Format {
 
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.timeZone = BeijingTime.zone
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日"
         return formatter
@@ -58,6 +61,7 @@ enum Format {
 
     private static let dayWithYearFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.timeZone = BeijingTime.zone
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy年M月d日"
         return formatter
@@ -68,7 +72,7 @@ enum Format {
     /// 到期时间通常不关心时分（控制台也只给日期），保留时分反而显得精确得可疑；
     /// 只有跨年时才带年份，避免「1月5日」分不清是哪一年。
     static func day(_ date: Date, now: Date = Date()) -> String {
-        let calendar = Calendar(identifier: .gregorian)
+        let calendar = BeijingTime.calendar
         let sameYear =
             calendar.component(.year, from: date) == calendar.component(.year, from: now)
         return (sameYear ? dayFormatter : dayWithYearFormatter).string(from: date)

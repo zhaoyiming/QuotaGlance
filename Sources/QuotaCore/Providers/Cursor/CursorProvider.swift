@@ -451,8 +451,12 @@ public enum CursorProvider: QuotaProvider {
             throw QuotaError.decoding("响应里没有套餐用量数据")
         }
         let used = JSONSearch.number(model["numRequests"]) ?? 0
+        // Advance the API's UTC billing anchor before formatting in Beijing time.
+        // The Mac's local daylight-saving transitions must not shift the result.
+        var billingCalendar = Calendar(identifier: .gregorian)
+        billingCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let resetsAt = date(root["startOfMonth"]).flatMap {
-            Calendar(identifier: .gregorian).date(byAdding: .month, value: 1, to: $0)
+            billingCalendar.date(byAdding: .month, value: 1, to: $0)
         }
 
         return QuotaSnapshot(

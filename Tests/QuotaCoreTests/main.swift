@@ -12,6 +12,8 @@ exit(TestRunner.run([
     AppSettingsTests.suite,
     DeepSeekTests.suite,
     PlanQuotaTests.suite,
+    ResetNoticeTests.suite,
+    CodexAlertTests.suite,
     VolcengineTests.suite,
     VolcengineNetworkTests.suite,
     CursorTests.suite,

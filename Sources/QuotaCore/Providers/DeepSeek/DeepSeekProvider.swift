@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// DeepSeek 账户余额来源。
 ///
@@ -13,7 +14,7 @@ public enum DeepSeekProvider: QuotaProvider {
         plan: "API 余额",
         summary: "查询 DeepSeek 开放平台的账户充值余额。",
         consoleURL: URL(string: "https://platform.deepseek.com/"),
-        consoleHint: "在 platform.deepseek.com 登录后，右上角「API 密钥」里创建或复制一个 Key。"
+        consoleHint: "可在 DeepSeek 控制台创建单独的 API Key。粘贴后点「验证并保存」，查询成功才会替换原 Key。"
     )
 
     public static let credentialFields: [CredentialField] = [
@@ -26,6 +27,23 @@ public enum DeepSeekProvider: QuotaProvider {
     ]
 
     private static let endpoint = URL(string: "https://api.deepseek.com/user/balance")!
+
+    /// 校验通过后才允许落盘。调用方在等待期间可能已改写草稿，所以提交前还要检查取消状态。
+    struct VerifiedBalance {
+        let snapshot: QuotaSnapshot
+        fileprivate let credential: ProviderCredential
+
+        func save(using write: (ProviderCredential, ProviderID) throws -> Void = CredentialStore.save(_:for:)) throws {
+            try Task.checkCancellation()
+            try write(credential, DeepSeekProvider.metadata.id)
+        }
+    }
+
+    static func verify(_ candidate: ProviderCredential, session: URLSession = .shared) async throws -> VerifiedBalance {
+        let snapshot = try await fetchSnapshot(credential: candidate, session: session)
+        return VerifiedBalance(snapshot: snapshot, credential: candidate)
+    }
+
     public static func fetchSnapshot(credential: ProviderCredential) async throws -> QuotaSnapshot {
         try await fetchSnapshot(credential: credential, session: .shared)
     }
@@ -39,15 +57,37 @@ public enum DeepSeekProvider: QuotaProvider {
             throw QuotaError.missingCredential("API Key")
         }
 
-        var request = URLRequest(url: endpoint)
+        guard looksLikeKey(apiKey) else {
+            throw QuotaError.invalidCredential("API Key 不完整或格式有误，请粘贴完整的 sk- 密钥并验证")
+        }
+
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
         let (data, http) = try await ProviderHTTP.send(request, session: session)
+        // 服务端的错误正文可能回显密钥，日志和错误提示只使用状态码。
+        let logger = Logger(subsystem: SharedStore.widgetBundleIdentifier, category: "deepseek")
+        let status = http?.statusCode ?? 0
+        guard status != 403 else {
+            logger.error("Balance access denied HTTP 403")
+            throw QuotaError.api("余额查询被拒绝（HTTP 403），请检查访问权限和网络")
+        }
+        if status == 401 { logger.error("Balance authentication failed HTTP 401") }
         try ProviderHTTP.validate(
             http,
-            authFailure: .invalidCredential("API Key 被拒绝，请检查是否复制完整"))
-        return try makeSnapshot(from: data, now: Date())
+            authFailure: .invalidCredential("DeepSeek 认证失败（HTTP 401），请检查 API Key"))
+        let snapshot = try makeSnapshot(from: data, now: Date())
+        logger.notice("Balance refreshed HTTP \(status, privacy: .public)")
+        return snapshot
+    }
+
+    /// 拦截残缺输入和控制台的脱敏占位符。完整性最终由余额接口确认。
+    static func looksLikeKey(_ value: String) -> Bool {
+        value.hasPrefix("sk-") && value.count > 3 && value.dropFirst(3).allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")
+        }
     }
 
     // MARK: - 解析
@@ -67,8 +107,8 @@ public enum DeepSeekProvider: QuotaProvider {
         guard let info else {
             throw QuotaError.decoding("响应里没有 balance_infos")
         }
-        guard let remaining = Double(info.totalBalance) else {
-            throw QuotaError.decoding("余额数值无法解析：\(info.totalBalance)")
+        guard let remaining = Double(info.totalBalance), remaining.isFinite else {
+            throw QuotaError.decoding("余额数值无法解析")
         }
 
         return QuotaSnapshot(

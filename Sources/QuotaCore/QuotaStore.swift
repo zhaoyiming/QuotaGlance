@@ -50,10 +50,37 @@ public final class QuotaStore {
         self.lastRefreshAt = self.results.compactMap(\.snapshot?.updatedAt).max()
     }
 
+    /// 桌面可在主窗口关闭时单独查询。复用较新的成功结果，不重复写回或通知小组件。
+    func adoptDesktopBalance() {
+        guard !isRefreshing, let first = results.first, first.id == DeepSeekProvider.metadata.id,
+              let snapshot = Self.newerBalance(in: SharedStore.loadSnapshots(), after: lastRefreshAt) else { return }
+        var updated = first
+        updated.snapshot = snapshot
+        updated.lastSuccessAt = snapshot.updatedAt
+        updated.error = nil
+        updated.isLoading = false
+        results[0] = updated
+        lastRefreshAt = snapshot.updatedAt
+    }
+
+    nonisolated static func newerBalance(in snapshots: [WidgetSnapshot], after last: Date?,
+                                         now: Date = Date()) -> QuotaSnapshot? {
+        guard let item = WidgetSource.balance(in: snapshots, enabled: true),
+              !item.hasError, item.updatedAt > (last ?? .distantPast), item.updatedAt <= now,
+              let remaining = item.balanceRemaining, remaining.isFinite, let unit = item.balanceUnit,
+              let available = item.balanceAvailable else { return nil }
+        return QuotaSnapshot(isAvailable: available, windows: [],
+            balance: CreditBalance(remaining: remaining, total: nil, unit: unit, label: "账户余额"),
+            updatedAt: item.updatedAt)
+    }
+
     /// 启用列表变化后立刻按「仍启用」重写小组件缓存。
     ///
     /// 不能等这一轮网络刷新结束：否则桌面上的小组件会继续显示刚关掉的来源。
     public func alignWidgetWithSettings() {
+        refreshGeneration += 1
+        isRefreshing = false
+        lastRefreshAt = nil
         syncWithSettings()
         publishToWidget()
     }
@@ -62,6 +89,7 @@ public final class QuotaStore {
     /// 新启用的来源先拿本地缓存顶上。
     public func syncWithSettings() {
         let providers = settings.activeProviders
+        guard providers.map(\.id) != results.map(\.id) else { return }
         let cached = SnapshotCache.load(from: SnapshotCache.defaultURL)
         var next: [ProviderResult] = []
         for provider in providers {
@@ -94,6 +122,7 @@ public final class QuotaStore {
 
         refreshGeneration += 1
         let generation = refreshGeneration
+        let started = Date()
         isRefreshing = true
         results = results.map { result in
             var loading = result
@@ -106,49 +135,37 @@ public final class QuotaStore {
             }
         }
 
-        let providers = settings.activeProviders
-        let updates = await withTaskGroup(of: (ProviderID, QuotaSnapshot?, QuotaError?).self) { group in
-            for provider in providers {
-                group.addTask {
-                    let (snapshot, error) = await QuotaFetcher.fetch(provider)
-                    return (provider.id, snapshot, error)
-                }
-            }
-            var collected: [(ProviderID, QuotaSnapshot?, QuotaError?)] = []
-            for await update in group {
-                collected.append(update)
-            }
-            return collected
+        guard let provider = settings.activeProviders.first else { return }
+        let (snapshot, error) = await QuotaFetcher.fetch(provider)
+        guard generation == refreshGeneration, settings.isEnabled(provider.id),
+              let index = results.firstIndex(where: { $0.id == provider.id }),
+              (results[index].lastSuccessAt ?? .distantPast) <= started else { return }
+        var result = results[index]
+        result.isLoading = false
+        result.error = error
+        if let snapshot {
+            result.snapshot = snapshot
+            result.lastSuccessAt = snapshot.updatedAt
         }
-
-        guard generation == refreshGeneration else { return }
-        apply(updates)
+        results[index] = result
+        lastRefreshAt = Date()
+        if snapshot != nil { saveCache() }
+        publishToWidget()
     }
 
-    private func apply(_ updates: [(ProviderID, QuotaSnapshot?, QuotaError?)]) {
-        // 不用 Dictionary(uniqueKeysWithValues:)：启用列表若有重复 id（旧版
-        // defaults 或手改）会直接 trap。
-        var byID: [ProviderID: (ProviderID, QuotaSnapshot?, QuotaError?)] = [:]
-        for update in updates {
-            byID[update.0] = update
-        }
-        results = results.map { result in
-            guard let (_, snapshot, error) = byID[result.id] else {
-                return result
-            }
-            var updated = result
-            updated.isLoading = false
-            updated.error = error
-            if let snapshot {
-                // 部分失败的抓取只更新它取到的部分，别把上次的节省计划行洗掉。
-                updated.snapshot = snapshot.mergingPartialPackages(from: result.snapshot)
-                updated.lastSuccessAt = snapshot.updatedAt
-            }
-            return updated
-        }
-        lastRefreshAt = Date()
+    /// 直接发布验证时取到的余额，避免重复查询和短暂显示旧账号数据。
+    func acceptVerifiedBalance(_ snapshot: QuotaSnapshot) {
+        syncWithSettings()
+        guard let index = results.firstIndex(where: { $0.id == DeepSeekProvider.metadata.id }) else { return }
+        results[index].snapshot = snapshot
+        results[index].error = nil
+        results[index].isLoading = false
+        results[index].lastSuccessAt = snapshot.updatedAt
+        lastRefreshAt = snapshot.updatedAt
         saveCache()
         publishToWidget()
+        // 数值相同也要让桌面显示验证时间。
+        onWidgetDataChanged?()
     }
 
     /// 把完整快照写进主应用自己的缓存，下次启动先拿它出界面。
@@ -163,14 +180,12 @@ public final class QuotaStore {
 
     /// 一条查询结果要写给小组件的快照。
     ///
-    /// 登录过期盖掉旧额度，只留重新登录的提示。其它失败返回 nil，调用方会保留上次成功数据。
+    /// 登录过期或 DeepSeek 查询失败时，桌面显示提示。应用内仍可查看上次成功数据。
     nonisolated static func widgetSnapshot(for result: ProviderResult) -> WidgetSnapshot? {
-        if case .sessionExpired? = result.error {
-            return WidgetSnapshot.loginExpired(
-                id: result.id,
-                vendor: result.metadata.vendor,
-                title: result.metadata.displayName,
-                planName: result.snapshot?.planName)
+        if let failure = QuotaFetcher.widgetFailure(
+            result.error, for: result.metadata, planName: result.snapshot?.planName
+        ) {
+            return failure
         }
         guard let snapshot = result.snapshot else { return nil }
         return snapshot.widgetSnapshot(
@@ -193,8 +208,7 @@ public final class QuotaStore {
     /// 把最新快照写进共享容器，供小组件渲染。
     ///
     /// 只保留「仍启用且凭据完整」的来源：停用来源、清空凭据后不再留下旧快照；
-    /// 网络失败但凭据还在的保留上一次成功数据，避免小组件被洗成空状态。
-    /// 登录过期例外：用提示快照盖掉旧额度，桌面小组件只提醒、不自己重登。
+    /// 登录过期和 DeepSeek 查询失败时显示提示，避免把旧余额当成刚取到的数据。
     /// 内容真的变化时才重载小组件；只有时间戳变化时仍写盘（供缓存时效判断）。
     ///
     /// 凭据文件读失败时（loadFailed）：跳过写盘，保留 disk 原样，不触发 onWidgetDataChanged。

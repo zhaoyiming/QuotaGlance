@@ -14,7 +14,7 @@ struct PlanCard: View {
                 if monitor.fetching.contains(source) { ProgressView().controlSize(.mini) }
                 Spacer()
                 if let date = rows.first?.updated {
-                    Text(date, format: .dateTime.hour().minute()).monospacedDigit()
+                    Text(BeijingTime.clock(date)).monospacedDigit()
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle(source.label, isOn: Binding(
@@ -43,6 +43,8 @@ struct PlanCard: View {
     }
 
     private func meter(_ title: String, _ value: PlanLimit?) -> some View {
+        let now = Date()
+        let dates = [now] + (value?.resetTransitions(after: now) ?? [])
         let color: Color = (value?.remaining ?? 1) <= 0.1 ? .red :
             (value?.remaining ?? 1) <= 0.25 ? .orange : (source == .codex ? .teal : .indigo)
         return VStack(alignment: .leading, spacing: 4) {
@@ -60,16 +62,15 @@ struct PlanCard: View {
                         }
                     }
             }.frame(height: 5)
-            HStack(spacing: 2) {
-                if let reset = value?.reset {
-                    if reset > Date() {
-                        Text(reset, style: .relative)
-                        Text("后重置")
-                    } else { Text("等待刷新") }
+            TimelineView(.explicit(dates)) { context in
+                if let reset = value?.reset, let time = value?.resetText(at: context.date, compact: false) {
+                    if reset > context.date {
+                        Text("\(time) 重置 · \(Text(reset, style: .relative))后")
+                    } else { Text(time) }
                 } else { Text(value == nil ? "未提供此额度" : "未提供重置时间") }
             }
-            .help(value?.reset?.formatted() ?? "")
-            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            .help(value?.reset.map { "北京时间 \(BeijingTime.stamp($0))" } ?? "")
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
     }

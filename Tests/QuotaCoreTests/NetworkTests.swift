@@ -67,6 +67,9 @@ enum DeepSeekNetworkTests {
     static let suite = TestSuite("DeepSeek · 网络请求", [
         ("成功请求带 Bearer 并解析余额", testSuccessSendsBearer),
         ("401 映射为凭据无效", testUnauthorized),
+        ("403 不误报为密钥无效", testForbidden),
+        ("单字符、掩码或换行不会发请求", testRejectsMalformedKeys),
+        ("新 Key 通过余额验证后才替换旧 Key", testVerifiedReplacement),
         ("500 映射为网络错误", testServerError),
         ("非法 JSON 映射为解析错误", testInvalidJSON),
     ])
@@ -91,6 +94,55 @@ enum DeepSeekNetworkTests {
         try Expect.equal(request.url?.absoluteString, "https://api.deepseek.com/user/balance")
         try Expect.equal(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-test")
         try Expect.equal(request.httpMethod, "GET")
+        try Expect.equal(request.cachePolicy, .reloadIgnoringLocalCacheData)
+    }
+
+    static func testRejectsMalformedKeys() throws {
+        MockURLProtocol.lastRequest = nil
+        for value in ["x", "•", "sk-", "sk-***masked", "sk-a\nb"] {
+            try Expect.throwsError(try runAsync {
+                try await DeepSeekProvider.verify(ProviderCredential(["apiKey": value]), session: mockSession())
+            }) { error in
+                try Expect.isTrue((error as? QuotaError)?.errorDescription?.contains("不完整") == true)
+            }
+        }
+        try Expect.equal(MockURLProtocol.lastRequest, nil)
+    }
+
+    static func testVerifiedReplacement() throws {
+        defer { MockURLProtocol.handler = nil }
+        var saved = ProviderCredential(["apiKey": "sk-previous"])
+        func attempt(_ status: Int, _ body: String) throws {
+            MockURLProtocol.handler = { request in mockResponse(status, body: body, url: request.url!) }
+            let verified = try runAsync {
+                try await DeepSeekProvider.verify(ProviderCredential(["apiKey": "sk-new"]), session: mockSession())
+            }
+            try verified.save { value, id in
+                try Expect.equal(id, DeepSeekProvider.metadata.id)
+                saved = value
+            }
+        }
+        for status in [401, 403, 429, 503, 200] {
+            try Expect.throwsError(try attempt(status, "sk-do-not-echo")) { error in
+                try Expect.isTrue(!error.localizedDescription.contains("sk-do-not-echo"))
+            }
+            try Expect.equal(saved["apiKey"], "sk-previous")
+        }
+        try attempt(200, #"{"is_available":false,"balance_infos":[{"currency":"CNY","total_balance":"0.00"}]}"#)
+        try Expect.equal(saved["apiKey"], "sk-new")
+    }
+
+    static func testForbidden() throws {
+        defer { MockURLProtocol.handler = nil }
+        MockURLProtocol.handler = { request in mockResponse(403, body: "denied", url: request.url!) }
+        try Expect.throwsError(try runAsync {
+            try await DeepSeekProvider.fetchSnapshot(
+                credential: ProviderCredential(["apiKey": "sk-test"]), session: mockSession())
+        }) { error in
+            guard case let QuotaError.api(reason) = error, reason.contains("403") else {
+                throw AssertionFailure(message: "403 应单独提示访问权限", file: #filePath, line: #line)
+            }
+        }
     }
 
     static func testUnauthorized() throws {

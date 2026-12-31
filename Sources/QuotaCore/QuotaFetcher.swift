@@ -5,8 +5,13 @@ import Foundation
 public enum QuotaFetcher {
     /// 用共享容器里的凭据抓一个来源。
     public static func fetch(_ provider: ProviderDescriptor) async -> (QuotaSnapshot?, QuotaError?) {
-        let credential = CredentialStore.loadCredential(for: provider.id)
-            .resolvingDefaults(for: provider.credentialFields)
+        await fetch(provider, using: CredentialStore.loadCredential(for: provider.id))
+    }
+
+    private static func fetch(
+        _ provider: ProviderDescriptor, using stored: ProviderCredential
+    ) async -> (QuotaSnapshot?, QuotaError?) {
+        let credential = stored.resolvingDefaults(for: provider.credentialFields)
         guard credential.isComplete(for: provider.credentialFields) else {
             let names = missingCredentialNames(
                 for: provider.credentialFields,
@@ -54,70 +59,53 @@ public enum QuotaFetcher {
         }
     }
 
-    /// 抓小组件快照。`ids` 非空时只抓这些来源（未显示的供应商刷新时应忽略）。
-    ///
-    /// 同时看「共享启用列表」和「容器里有没有凭据」：主应用把启用列表写到共享目录，
-    /// 小组件据此判断哪些来源仍可用。共享列表不存在（旧版本）时退回只看凭据。
+    /// 单一余额来源无需并发任务组。密钥读不到时保留原缓存，切换密钥时丢弃旧响应。
     public static func fetchWidgetSnapshots(ids: Set<String>?) async -> [WidgetSnapshot] {
-        let enabled = SharedStore.loadEnabledProviderIDs().map(Set.init)
-        // 凭据文件只读一次：逐个来源检查会把同一个文件重复读 N 遍。
-        let credentials = CredentialStore.loadAllCredentials()
-        let configured = Set(ProviderRegistry.all
-            .filter { credentials[$0.id.rawValue]?.isComplete(for: $0.credentialFields) ?? false }
-            .map(\.id.rawValue))
-        let providers = selectWidgetProviders(ids: ids, enabled: enabled, configured: configured)
-        guard !providers.isEmpty else { return [] }
+        let id = DeepSeekProvider.metadata.id
+        guard ids?.contains(id.rawValue) != false, WidgetSource.balanceEnabled() else { return [] }
+        let credential = CredentialStore.loadCredential(for: id)
+        guard credential.isComplete(for: DeepSeekProvider.credentialFields) else { return [] }
+        let (snapshot, error) = await fetch(DeepSeekProvider.descriptor, using: credential)
+        guard credential == CredentialStore.loadCredential(for: id), WidgetSource.balanceEnabled() else { return [] }
+        let metadata = DeepSeekProvider.metadata
+        let item = snapshot?.widgetSnapshot(id: id, vendor: metadata.vendor, title: metadata.displayName)
+            ?? widgetFailure(error, for: metadata)
+        return item.map { [$0] } ?? []
+    }
 
-        let fetched = await withTaskGroup(of: WidgetSnapshot?.self) { group in
-            for provider in providers {
-                group.addTask {
-                    let (snapshot, error) = await fetch(provider)
-                    if let snapshot {
-                        return snapshot.widgetSnapshot(
-                            id: provider.id,
-                            vendor: provider.metadata.vendor,
-                            title: provider.metadata.displayName)
-                    }
-                    // 登录过期只记一笔提示，不在这里反复重试。
-                    if let error, case .sessionExpired = error {
-                        return WidgetSnapshot.loginExpired(
-                            id: provider.id,
-                            vendor: provider.metadata.vendor,
-                            title: provider.metadata.displayName)
-                    }
-                    return nil
-                }
-            }
-            var results: [WidgetSnapshot] = []
-            for await item in group where item != nil {
-                results.append(item!)
-            }
-            return results
+    /// 两端共用错误提示。只写固定文案，不能把服务端返回的密钥片段带上桌面。
+    static func widgetFailure(
+        _ error: QuotaError?, for metadata: ProviderMetadata, planName: String? = nil
+    ) -> WidgetSnapshot? {
+        guard let error else { return nil }
+        if case .sessionExpired = error {
+            return .loginExpired(id: metadata.id, vendor: metadata.vendor,
+                                 title: metadata.displayName, planName: planName)
         }
-
-        // 保持 ProviderRegistry 的稳定顺序，避免每次刷新顺序跳动。
-        return providers.compactMap { provider in
-            fetched.first { $0.id == provider.id.rawValue }
+        guard metadata.id == DeepSeekProvider.metadata.id else { return nil }
+        let message: String
+        switch error {
+        case .invalidCredential, .missingCredential: message = "检查密钥"
+        case .api: message = "访问受限"
+        default: message = "刷新失败"
         }
+        return WidgetSnapshot(id: metadata.id.rawValue, vendor: metadata.vendor,
+                              title: metadata.displayName, errorMessage: message)
     }
 }
 
-/// 小组件进程内的抓取去重。
-///
-/// WidgetKit 在切换尺寸、编辑配置或系统重排时间线时，可能同时跑多轮 timeline，
-/// 每轮都会在后台补抓一次；没有去重就会同时打多组完全相同的网络请求。
-/// 这里保证同一时刻只跑一轮，其余调用复用同一份结果。
-/// `ids` 以先到的那一轮为准——各调用点抓的都是「主应用当前启用的来源」，通常一致。
+/// 时间线和按钮共享一次请求与一次写盘，读取失败不会清空已存余额。
 actor WidgetFetchCoordinator {
     static let shared = WidgetFetchCoordinator()
+    private var inFlight: Task<WidgetSnapshot?, Never>?
 
-    private var inFlight: Task<[WidgetSnapshot], Never>?
-
-    func fetch(ids: Set<String>?) async -> [WidgetSnapshot] {
-        if let inFlight {
-            return await inFlight.value
+    func refresh() async -> WidgetSnapshot? {
+        if let inFlight { return await inFlight.value }
+        let task = Task<WidgetSnapshot?, Never> {
+            let fresh = await QuotaFetcher.fetchAllWidgetSnapshots()
+            guard let balance = fresh.first else { return nil }
+            return SharedStore.saveMerging(fresh, keeping: [balance.id]).first
         }
-        let task = Task { await QuotaFetcher.fetchWidgetSnapshots(ids: ids) }
         inFlight = task
         defer { inFlight = nil }
         return await task.value

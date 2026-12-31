@@ -209,8 +209,8 @@ enum VolcengineTests {
     }
 
     static func testMetadata() throws {
-        let descriptor = try Expect.notNil(
-            ProviderRegistry.descriptor(for: ProviderID("volcengine")))
+        let descriptor = VolcengineProvider.descriptor
+        try Expect.isNil(ProviderRegistry.descriptor(for: descriptor.id))
         try Expect.equal(descriptor.metadata.vendor, "火山引擎")
         try Expect.equal(descriptor.credentialFields.map(\.id), ["accessKeyId", "secretAccessKey"])
         try Expect.equal(descriptor.credentialFields.last?.kind, .secret)

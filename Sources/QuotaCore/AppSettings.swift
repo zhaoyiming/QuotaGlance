@@ -26,17 +26,16 @@ public final class AppSettings {
 
         let stored = defaults.stringArray(forKey: Key.enabledProviders)
         let shared = SharedStore.loadEnabledProviderIDs()
-        // 凭据文件只读一次，避免逐个来源重复读同一个文件。
-        let credentials = CredentialStore.loadAllCredentials()
-        let credentialed = ProviderRegistry.all
-            .filter { credentials[$0.id.rawValue]?.isComplete(for: $0.credentialFields) ?? false }
-            .map(\.id)
+        // 仅在旧安装尚无共享列表时，从凭据迁移启用状态。
+        let credentialed = shared == nil ? ProviderRegistry.all.filter {
+            CredentialStore.loadCredential(for: $0.id).isComplete(for: $0.credentialFields)
+        }.map(\.id) : []
         self.enabledProviderIDs = Self.resolveInitialProviderIDs(
             stored: stored,
             shared: shared,
             credentialed: credentialed)
-        // 初始化赋值不会触发 didSet，这里显式落盘一次，把共享列表补齐。
-        persist()
+        let active = enabledProviderIDs.map(\.rawValue)
+        if shared != active || stored != active { persist() }
     }
 
     /// 测试专用：直接给定启用列表，不读也不写本机的 UserDefaults / 共享目录。
@@ -90,6 +89,7 @@ public final class AppSettings {
     /// 开关只改「是否显示/抓取」，**不删凭据**。凭据删掉的话用户临时关一下
     /// 就得重新登录，代价太大；小组件现在通过共享的启用列表判断显不显示。
     public func setEnabled(_ enabled: Bool, for id: ProviderID) {
+        guard ProviderRegistry.descriptor(for: id) != nil else { return }
         if enabled {
             guard !enabledProviderIDs.contains(id) else { return }
             enabledProviderIDs.append(id)
@@ -101,8 +101,6 @@ public final class AppSettings {
     private func persist() {
         guard persistsChanges else { return }
         defaults.set(enabledProviderIDs.map(\.rawValue), forKey: Key.enabledProviders)
-        // 不强制刷到磁盘的话，cfprefsd 可能一直留着旧的启用列表，下次启动又把已关闭的来源写回去。
-        defaults.synchronize()
         SharedStore.saveEnabledProviderIDs(enabledProviderIDs.map(\.rawValue))
     }
 }

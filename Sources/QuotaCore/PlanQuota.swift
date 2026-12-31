@@ -1,11 +1,28 @@
 import Foundation
 
+/// All user-visible clocks and day boundaries use Beijing time, even while travelling.
+enum BeijingTime {
+    static let zone = TimeZone(identifier: "Asia/Shanghai") ?? TimeZone(secondsFromGMT: 8 * 3600)!
+    static let calendar: Calendar = {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = zone
+        return value
+    }()
+    static func clock(_ date: Date) -> String {
+        String(format: "%02d:%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
+    }
+    static func stamp(_ date: Date) -> String {
+        "\(calendar.component(.month, from: date))/\(calendar.component(.day, from: date)) \(clock(date))"
+    }
+}
+
 /// Only normalized quota numbers are shared. CLI responses and account information
 /// never go into either the provider credential store or the widget timeline.
 enum PlanSource: String, CaseIterable, Codable, Sendable {
     case codex, antigravity
     var label: String { self == .codex ? "OpenAI Codex" : "Google Antigravity" }
     var preference: String { "plans.enabled.\(rawValue)" }
+    var refreshInterval: TimeInterval { self == .codex ? 120 : 300 }
 }
 
 enum PlanGroup: String, Codable, CaseIterable, Sendable {
@@ -29,6 +46,31 @@ struct PlanLimit: Codable, Equatable, Sendable {
         if remaining > 0.99 && remaining < 1 { return ">99%" }
         return "\(Int((remaining * 100).rounded()))%"
     }
+
+    /// Use the timeline entry's date so the day label also works in future entries.
+    func resetText(at now: Date, compact: Bool, calendar: Calendar = BeijingTime.calendar) -> String? {
+        guard let reset else { return nil }
+        guard reset > now else { return "待刷新" }
+        let time = String(format: "%02d:%02d", calendar.component(.hour, from: reset),
+                          calendar.component(.minute, from: reset))
+        if calendar.isDate(reset, inSameDayAs: now) {
+            return compact ? time : "今天 \(time)"
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(reset, inSameDayAs: tomorrow) {
+            return compact ? "明\(time)" : "明天 \(time)"
+        }
+        return "\(calendar.component(.month, from: reset))/\(calendar.component(.day, from: reset)) \(time)"
+    }
+
+    /// Absolute date → tomorrow → today → pending. No new quota query is needed.
+    func resetTransitions(after now: Date, calendar: Calendar = BeijingTime.calendar) -> [Date] {
+        guard let reset, reset > now else { return [] }
+        let resetDay = calendar.startOfDay(for: reset)
+        let previousDay = calendar.date(byAdding: .day, value: -1, to: resetDay)
+        let midnights = [previousDay, resetDay].compactMap { $0 }.filter { now < $0 && $0 < reset }
+        return midnights + [reset]
+    }
 }
 
 struct PlanRow: Codable, Equatable, Identifiable, Sendable {
@@ -43,6 +85,12 @@ struct PlanSnapshot: Codable, Equatable, Sendable {
     var failed: Set<PlanSource> = []
     var visible: Bool { !rows.isEmpty || !failed.isEmpty }
     var oldest: Date? { rows.map(\.updated).min() }
+    func refreshProgress(since start: Date, compact: Bool) -> String {
+        let completed = Set(rows.filter { $0.updated >= start }.map { $0.id.source }).subtracting(failed)
+        if completed == [.codex] { return compact ? "Codex ✓" : "Codex 已更新" }
+        if completed == [.antigravity] { return compact ? "AG ✓" : "Antigravity 已更新" }
+        return compact ? "更新中" : "订阅更新中"
+    }
     func stale(at now: Date) -> Bool {
         !failed.isEmpty || oldest.map { now.timeIntervalSince($0) > 15 * 60 } == true ||
             rows.contains { row in
@@ -60,17 +108,31 @@ struct PlanSnapshot: Codable, Equatable, Sendable {
         rows.sort { PlanGroup.allCases.firstIndex(of: $0.id)! < PlanGroup.allCases.firstIndex(of: $1.id)! }
     }
 
-    private static var url: URL? { SharedStore.containerURL?.appendingPathComponent("plans-v1.json") }
-    static var requestURL: URL? { SharedStore.containerURL?.appendingPathComponent("plans-refresh") }
-    static func load() -> PlanSnapshot {
-        guard let url, let data = try? Data(contentsOf: url),
-              let snapshot = try? JSONDecoder().decode(Self.self, from: data) else { return .init() }
-        return snapshot
+    // A disabled source has neither rows nor a failure marker, including in v1 caches.
+    func sourcesToRefresh(at now: Date, force: Bool, tolerance: TimeInterval = 0) -> [PlanSource] {
+        PlanSource.allCases.filter { source in
+            if failed.contains(source) { return true }
+            return rows.contains { row in
+                guard row.id.source == source else { return false }
+                return force || now.timeIntervalSince(row.updated) >= source.refreshInterval - tolerance ||
+                    [row.fiveHours, row.week].contains { ($0?.reset ?? .distantFuture) <= now }
+            }
+        }
     }
-    func save() throws {
-        guard let url = Self.url else { throw CocoaError(.fileWriteUnknown) }
-        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+
+    mutating func mergeWidgetResult(_ source: PlanSource, rows result: [PlanRow]?, started: Date) {
+        let current = rows.filter { $0.id.source == source }
+        // The user may have disabled this source or obtained newer results in the app.
+        guard !current.isEmpty || failed.contains(source),
+              !current.contains(where: { $0.updated > started }) else { return }
+        replace(source, with: result)
     }
+}
+
+/// Only fixed provider names go in, only normalized rows come back.
+@objc(PlanQuerying) protocol PlanQuerying {
+    func query(_ name: String, interactive: Bool, reply: @escaping (Data?) -> Void)
+    func refreshDesktop(_ id: String, reply: @escaping () -> Void)
 }
 
 enum PlanParser {
@@ -124,6 +186,13 @@ enum PlanParser {
         struct Command: Decodable { let data: Usage }
         let command: Command
     }
+    /// agy usage --json writes one object before shutting down. Only accept
+    /// a complete, validated reply, even if a pipe read ends on a nested brace.
+    static func completeAntigravityReply(_ data: Data) -> [PlanRow]? {
+        guard data.last(where: { $0 > 32 }) == 0x7d else { return nil }
+        return try? antigravity(data)
+    }
+
     static func antigravity(_ data: Data, now: Date = Date()) throws -> [PlanRow] {
         let usage = try JSONDecoder().decode(AgyReply.self, from: data).command.data
         let iso = ISO8601DateFormatter()

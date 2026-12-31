@@ -442,7 +442,7 @@ enum AppSettingsTests {
             stored: ["qwen-token-plan"],
             shared: nil,
             credentialed: [ProviderID("deepseek"), ProviderID("cursor")])
-        try Expect.equal(resolved.map(\.rawValue), ["qwen-token-plan", "deepseek", "cursor"])
+        try Expect.equal(resolved.map(\.rawValue), ["deepseek"])
     }
 
     static func testSharedListWins() throws {
@@ -450,7 +450,7 @@ enum AppSettingsTests {
             stored: ["qwen-token-plan"],
             shared: ["qwen-token-plan"],
             credentialed: [ProviderID("deepseek")])
-        try Expect.equal(resolved.map(\.rawValue), ["qwen-token-plan"])
+        try Expect.equal(resolved.map(\.rawValue), [])
     }
 
     static func testSharedListOverridesStaleDefaults() throws {
@@ -459,14 +459,14 @@ enum AppSettingsTests {
             stored: ["qwen-token-plan"],
             shared: ["cursor", "deepseek", "qoder"],
             credentialed: [ProviderID("qwen-token-plan")])
-        try Expect.equal(resolved.map(\.rawValue), ["cursor", "deepseek", "qoder"])
+        try Expect.equal(resolved.map(\.rawValue), ["deepseek"])
     }
 
     static func testDeduplicates() throws {
         let resolved = AppSettings.resolveInitialProviderIDs(
-            stored: ["qwen-token-plan", "qwen-token-plan", "unknown-provider"],
+            stored: ["qwen-token-plan", "deepseek", "deepseek", "unknown-provider"],
             shared: nil,
             credentialed: [ProviderID("qwen-token-plan"), ProviderID("cursor")])
-        try Expect.equal(resolved.map(\.rawValue), ["qwen-token-plan", "cursor"])
+        try Expect.equal(resolved.map(\.rawValue), ["deepseek"])
     }
 }

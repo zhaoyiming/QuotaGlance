@@ -1,21 +1,23 @@
 import Darwin
 import Foundation
 
-/// This file belongs only to the host app. The sandboxed widget never runs a CLI.
+/// Shared by the app and its private query service. Never linked into the widget.
 enum PlanClient {
     typealias Failure = PlanParser.Failure
-    // Avoid running two memory-heavy CLI processes at once. Release Cocoa
-    // temporaries after each query, even while the settings window is closed.
-    private static let worker = DispatchQueue(label: "AIprogress.plans", qos: .utility,
-                                              autoreleaseFrequency: .workItem)
+    // Each CLI has its own serial queue. A slow Antigravity login must not
+    // prevent Codex from returning a new quota or confirming a reset.
+    private static let codex = DispatchQueue(label: "AIprogress.plans.codex", qos: .utility,
+                                            autoreleaseFrequency: .workItem)
+    private static let antigravity = DispatchQueue(label: "AIprogress.plans.antigravity", qos: .utility,
+                                                  autoreleaseFrequency: .workItem)
 
-    static func query(_ source: PlanSource) async -> Result<[PlanRow], Failure> {
+    static func query(_ source: PlanSource, timeout: TimeInterval = 30,
+                      interactive: Bool = false) async -> Result<[PlanRow], Failure> {
         await withCheckedContinuation { done in
-            worker.async {
+            let queue = source == .codex ? codex : antigravity
+            queue.async(qos: interactive ? .userInitiated : .utility) {
                 do {
-                    let data = try run(source)
-                    let values = try source == .codex ? PlanParser.codex(data) : PlanParser.antigravity(data)
-                    done.resume(returning: .success(values))
+                    done.resume(returning: .success(try run(source, timeout: timeout, interactive: interactive)))
                 } catch let error as Failure {
                     done.resume(returning: .failure(error))
                 } catch {
@@ -39,8 +41,9 @@ enum PlanClient {
         return URL(fileURLWithPath: path)
     }
 
-    private static func run(_ source: PlanSource) throws -> Data {
+    private static func run(_ source: PlanSource, timeout: TimeInterval, interactive: Bool) throws -> [PlanRow] {
         let task = Process()
+        if interactive { task.qualityOfService = .userInitiated }
         task.executableURL = try binary(source)
         task.arguments = source == .codex ? ["app-server", "--listen", "stdio://"] : ["usage", "--json"]
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -61,13 +64,20 @@ enum PlanClient {
         defer {
             try? writer.close()
             try? reader.close()
-            // Closing stdin normally exits the server. Bound cleanup to this child only.
-            for _ in 0..<20 where task.isRunning { usleep(25_000) }
-            if task.isRunning { task.terminate() }
-            for _ in 0..<20 where task.isRunning { usleep(25_000) }
-            if task.isRunning { Darwin.kill(task.processIdentifier, SIGKILL) }
+            // Both clients normally exit after their reply. Never hold a fresh
+            // quota while waiting for shutdown, but still bound child lifetime.
+            if task.isRunning {
+                let cleanup = DispatchQueue.global(qos: .utility)
+                cleanup.asyncAfter(deadline: .now() + 1.5) {
+                    guard task.isRunning else { return }
+                    task.terminate()
+                    cleanup.asyncAfter(deadline: .now() + 0.5) {
+                        if task.isRunning { Darwin.kill(task.processIdentifier, SIGKILL) }
+                    }
+                }
+            }
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 8192)
         func receive() throws -> Bool {
@@ -86,9 +96,11 @@ enum PlanClient {
             return true
         }
         if source == .antigravity {
-            while try receive() {}
+            while try receive() {
+                if let rows = PlanParser.completeAntigravityReply(buffer) { return rows }
+            }
             guard !buffer.isEmpty else { throw Failure.unavailable }
-            return buffer
+            return try PlanParser.antigravity(buffer)
         }
 
         _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
@@ -112,6 +124,6 @@ enum PlanClient {
         _ = try reply(1)
         try send(#"{"method":"initialized"}"#)
         try send(#"{"id":2,"method":"account/rateLimits/read"}"#)
-        return try reply(2)
+        return try PlanParser.codex(reply(2))
     }
 }

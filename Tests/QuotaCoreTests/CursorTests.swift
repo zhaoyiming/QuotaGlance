@@ -34,7 +34,7 @@ enum CursorTests {
         ("周期接口没给百分比时沿用上次的每周用量，过了重置时间作废", testWeeklyCacheFillsMissingWindow),
         ("缺少 Cookie 时在发请求前报错", testMissingCookieFailsBeforeRequest),
         ("转成小组件快照", testWidgetSnapshot),
-        ("已注册且小组件可选", testRegisteredAndSelectable),
+        ("保留旧元数据解析，移出额度列表", testLegacyMetadata),
     ])
 
     /// `GET /api/usage-summary`，新版按金额计费的 Pro 套餐。
@@ -485,13 +485,13 @@ enum CursorTests {
         try Expect.equal(window.title, "每周")
     }
 
-    static func testRegisteredAndSelectable() throws {
-        let descriptor = try Expect.notNil(ProviderRegistry.descriptor(for: ProviderID("cursor")))
+    static func testLegacyMetadata() throws {
+        let descriptor = CursorProvider.descriptor
         try Expect.equal(descriptor.metadata.vendor, "Cursor")
         try Expect.equal(descriptor.metadata.webLogin?.cookieName, "WorkosCursorSessionToken")
         try Expect.equal(descriptor.metadata.webLogin?.targetFieldID, descriptor.credentialFields.first?.id)
         try Expect.isNil(descriptor.metadata.webLogin?.postLoginURL)
-        try Expect.equal(WidgetSource.cursor.rawValue, CursorProvider.metadata.id.rawValue)
+        try Expect.isNil(ProviderRegistry.descriptor(for: descriptor.id))
     }
 
     // MARK: - 工具

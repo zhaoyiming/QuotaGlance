@@ -551,7 +551,7 @@ enum QuotaFetcherSelectionTests {
             configured: ["qwen-token-plan", "deepseek", "cursor"])
         try Expect.equal(
             providers.map(\.id.rawValue),
-            ["qwen-token-plan", "deepseek", "cursor"])
+            ["deepseek"])
     }
 
     static func testFiltersByEnabled() throws {
@@ -559,7 +559,7 @@ enum QuotaFetcherSelectionTests {
             ids: nil,
             enabled: ["qwen-token-plan", "cursor"],
             configured: ["qwen-token-plan", "deepseek", "cursor"])
-        try Expect.equal(providers.map(\.id.rawValue), ["qwen-token-plan", "cursor"])
+        try Expect.equal(providers.map(\.id.rawValue), [])
     }
 
     static func testFiltersByIDs() throws {
@@ -1135,11 +1135,11 @@ enum ProviderModelTests {
     static func testRegistry() throws {
         try Expect.equal(
             ProviderRegistry.all.map(\.id.rawValue),
-            ["qwen-token-plan", "deepseek", "volcengine", "cursor", "qoder"])
-        try Expect.equal(Set(ProviderRegistry.all.map(\.id)).count, 5)
+            ["deepseek"])
+        try Expect.equal(Set(ProviderRegistry.all.map(\.id)).count, 1)
         try Expect.equal(
-            ProviderRegistry.descriptor(for: ProviderID("cursor"))?.metadata.vendor,
-            "Cursor")
+            ProviderRegistry.descriptor(for: ProviderID("deepseek"))?.metadata.vendor,
+            "DeepSeek")
         try Expect.isNil(ProviderRegistry.descriptor(for: ProviderID("nope")))
     }
 

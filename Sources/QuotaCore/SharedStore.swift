@@ -178,6 +178,9 @@ public enum SharedStore {
             byID[snapshot.id] = snapshot
         }
         for snapshot in fresh {
+            // 应用启动时可能从自己的缓存发布旧余额，不能盖掉桌面更新过的结果。
+            if snapshot.id == DeepSeekProvider.metadata.id.rawValue,
+               let previous = byID[snapshot.id], previous.updatedAt > snapshot.updatedAt { continue }
             if snapshot.isPartial,
                let previous = byID[snapshot.id]
             {
@@ -193,7 +196,12 @@ public enum SharedStore {
         }
         let order = ProviderRegistry.all.map(\.id.rawValue)
         let ordered = order.compactMap { byID[$0] }
-        let extras = byID.values.filter { entry in !order.contains(entry.id) }
+        if byID.count == ordered.count { return ordered }
+        // 兼容旧快照且保持次序稳定。实际发布只保留启用的余额来源。
+        var seen = Set(order)
+        let extras = (cached + fresh).compactMap { entry in
+            seen.insert(entry.id).inserted ? byID[entry.id] : nil
+        }
         return ordered + extras
     }
 
@@ -241,6 +249,8 @@ public struct WidgetSnapshot: Sendable, Identifiable, Hashable {
     public var balanceRemaining: Double?
     /// 余额币种，如「CNY」。
     public var balanceUnit: String?
+    /// DeepSeek 的余额可用状态。旧版快照不包含此字段。
+    public var balanceAvailable: Bool?
     /// 所有资源包（附加资源包、专属资源包等）。
     ///
     /// Qoder CN 会同时存在多块；其他来源通常只有一块或零块。
@@ -370,6 +380,7 @@ public struct WidgetSnapshot: Sendable, Identifiable, Hashable {
             && primaryUnit == other.primaryUnit
             && balanceRemaining == other.balanceRemaining
             && balanceUnit == other.balanceUnit
+            && balanceAvailable == other.balanceAvailable
             && resourcePackages == other.resourcePackages
             && secondaryWindows == other.secondaryWindows
             && remainingDays == other.remainingDays
@@ -407,7 +418,7 @@ extension WidgetSnapshot: Codable {
         case id, vendor, title, planName
         case primaryTitle, primaryRemainingRatio, primaryResetsAt
         case primaryTotalQuota, primaryUnit
-        case balanceRemaining, balanceUnit
+        case balanceRemaining, balanceUnit, balanceAvailable
         case resourcePackages
         case secondaryWindows, remainingDays, updatedAt
         case isPartial
@@ -427,6 +438,7 @@ extension WidgetSnapshot: Codable {
         primaryUnit = try container.decodeIfPresent(String.self, forKey: .primaryUnit)
         balanceRemaining = try container.decodeIfPresent(Double.self, forKey: .balanceRemaining)
         balanceUnit = try container.decodeIfPresent(String.self, forKey: .balanceUnit)
+        balanceAvailable = try container.decodeIfPresent(Bool.self, forKey: .balanceAvailable)
         secondaryWindows = try container.decodeIfPresent([WidgetWindow].self, forKey: .secondaryWindows) ?? []
         remainingDays = try container.decodeIfPresent(Int.self, forKey: .remainingDays)
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
@@ -463,6 +475,7 @@ extension WidgetSnapshot: Codable {
         // 老的标量字段继续写出第一块，确保旧版小组件也能读到。
         try container.encodeIfPresent(balanceRemaining, forKey: .balanceRemaining)
         try container.encodeIfPresent(balanceUnit, forKey: .balanceUnit)
+        try container.encodeIfPresent(balanceAvailable, forKey: .balanceAvailable)
         try container.encode(resourcePackages, forKey: .resourcePackages)
         try container.encode(secondaryWindows, forKey: .secondaryWindows)
         try container.encodeIfPresent(remainingDays, forKey: .remainingDays)
@@ -547,7 +560,7 @@ public extension QuotaSnapshot {
                 unit: package.unit,
                 expiresAt: package.expiresAt)
         }
-        return WidgetSnapshot(
+        var widget = WidgetSnapshot(
             id: id.rawValue,
             vendor: vendor,
             title: title,
@@ -575,6 +588,8 @@ public extension QuotaSnapshot {
             remainingDays: remainingDays,
             updatedAt: updatedAt,
             isPartial: isPartial)
+        if id == DeepSeekProvider.metadata.id { widget.balanceAvailable = isAvailable }
+        return widget
     }
 }
 

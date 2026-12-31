@@ -17,9 +17,12 @@ import SwiftUI
       id: "deepseek", vendor: "DeepSeek", planName: nil, primaryTitle: nil,
       primaryRemainingRatio: nil, primaryResetsAt: nil, balanceRemaining: 123.45,
       balanceUnit: "CNY", secondaryWindows: [], remainingDays: nil, updatedAt: now)
+    let preview = ResetNotice(topic: .reset, postID: "1234567891234567890", published: now,
+                              deadline: now.addingTimeInterval(5 * 3600), expires: now.addingTimeInterval(1800),
+                              windowStart: now, sourceZoneID: "America/Los_Angeles")
     let view = HStack(spacing: 16) {
       ForEach([true, false], id: \.self) { small in
-        PlanWidget(snapshot: s, deepSeek: ds, compact: small, date: now)
+        PlanWidget(snapshot: s, deepSeek: ds, compact: small, date: now, notice: preview)
           .environment(\.locale, Locale(identifier: "zh_CN"))
           .frame(width: small ? 128 : 312, height: small ? 138 : 132)
           .frame(width: small ? 164 : 344, height: 164)
