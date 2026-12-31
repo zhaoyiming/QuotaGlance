@@ -111,8 +111,10 @@ struct ResetNotice: Codable, Equatable, Sendable {
     }
 
     private static func timestamp(_ raw: String) -> Date? {
-        (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
-            (try? Date(raw, strategy: .iso8601))
+        // A time-only format omits the date and offset on older macOS releases.
+        // Both API endpoints send full ISO 8601 timestamps with optional fractions.
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: raw.contains("."))
+        return try? Date(raw, strategy: format)
     }
 
     // Keep only normalized public information in the app/widget cache. A failed

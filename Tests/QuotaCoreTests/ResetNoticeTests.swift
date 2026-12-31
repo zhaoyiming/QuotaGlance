@@ -3,6 +3,7 @@ import Foundation
 
 enum ResetNoticeTests {
     static let suite = TestSuite("中号额度预告", [
+        ("预告时间戳兼容整秒、毫秒和跨日时区偏移", timestampFormats),
         ("美西整天预告保留北京时间的两个日期", localWindow),
         ("美西夏令时、同一天、仅给出截止时间", otherWindows),
         ("无效起点或倒序区间不展示", invalidWindow),
@@ -41,6 +42,15 @@ enum ResetNoticeTests {
             "events": [preview.merging(edits) { _, new in new }] + extra
         ]
         return try ResetNotice.parse(JSONSerialization.data(withJSONObject: body), now: now)
+    }
+
+    static func timestampFormats() throws {
+        let fractional = try Expect.notNil(parse(
+            ["announced_at": "2026-12-28T16:58:05.250-08:00"],
+            fetched: "2026-12-29T16:59:00+08:00"))
+        let whole = try Expect.notNil(parse(["announced_at": "2026-12-29T00:58:05Z"]))
+        try Expect.equal(fractional.published.timeIntervalSince(whole.published), 0.25, accuracy: 0.001)
+        try Expect.equal(fractional.timeText(), whole.timeText())
     }
 
     static func localWindow() throws {
