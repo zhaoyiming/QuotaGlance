@@ -6,9 +6,9 @@ enum PlanClient {
     typealias Failure = PlanParser.Failure
     // Each CLI has its own serial queue. A slow Antigravity login must not
     // prevent Codex from returning a new quota or confirming a reset.
-    private static let codex = DispatchQueue(label: "AIprogress.plans.codex", qos: .utility,
+    private static let codex = DispatchQueue(label: "QuotaGlance.plans.codex", qos: .utility,
                                             autoreleaseFrequency: .workItem)
-    private static let antigravity = DispatchQueue(label: "AIprogress.plans.antigravity", qos: .utility,
+    private static let antigravity = DispatchQueue(label: "QuotaGlance.plans.antigravity", qos: .utility,
                                                   autoreleaseFrequency: .workItem)
 
     static func query(_ source: PlanSource, timeout: TimeInterval = 30,
@@ -120,7 +120,7 @@ enum PlanClient {
                 guard try receive() else { throw Failure.unavailable }
             }
         }
-        try send(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"ai_progress","title":"AIprogress","version":"1.1"}}}"#)
+        try send(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"quota_glance","title":"QuotaGlance","version":"1.1"}}}"#)
         _ = try reply(1)
         try send(#"{"method":"initialized"}"#)
         try send(#"{"id":2,"method":"account/rateLimits/read"}"#)

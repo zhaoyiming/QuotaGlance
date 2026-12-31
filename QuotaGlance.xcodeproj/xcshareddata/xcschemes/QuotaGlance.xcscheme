@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "29C7B681C8D62CBAC94D51C0"
-               BuildableName = "AIprogress.app"
-               BlueprintName = "AIprogress"
-               ReferencedContainer = "container:AIprogress.xcodeproj">
+               BuildableName = "QuotaGlance.app"
+               BlueprintName = "QuotaGlance"
+               ReferencedContainer = "container:QuotaGlance.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -44,9 +44,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "29C7B681C8D62CBAC94D51C0"
-            BuildableName = "AIprogress.app"
-            BlueprintName = "AIprogress"
-            ReferencedContainer = "container:AIprogress.xcodeproj">
+            BuildableName = "QuotaGlance.app"
+            BlueprintName = "QuotaGlance"
+            ReferencedContainer = "container:QuotaGlance.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -60,9 +60,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "29C7B681C8D62CBAC94D51C0"
-            BuildableName = "AIprogress.app"
-            BlueprintName = "AIprogress"
-            ReferencedContainer = "container:AIprogress.xcodeproj">
+            BuildableName = "QuotaGlance.app"
+            BlueprintName = "QuotaGlance"
+            ReferencedContainer = "container:QuotaGlance.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

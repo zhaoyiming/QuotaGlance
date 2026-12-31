@@ -1,8 +1,8 @@
-# AIprogress
+# QuotaGlance
 
 **English** · [简体中文](README_zh.md)
 
-See remaining Codex and Antigravity quotas, reset times and your DeepSeek API balance on the Mac desktop. Small and medium widgets use SwiftUI and WidgetKit.
+Track Codex and Antigravity quotas, reset times, and your DeepSeek balance at a glance. QuotaGlance puts them on your Mac desktop in a small or medium widget.
 
 [Install](#install)　·　[Data sources](#data-sources)　·　[Desktop refresh](#desktop-refresh)　·　[Reset alerts](#codex-reset-alerts)　·　[Credentials and privacy](#credentials-and-privacy)　·　[Development](#development)
 
@@ -25,14 +25,16 @@ The shared Claude/GPT pool belongs to Antigravity. No separate Claude subscripti
 Build from source with macOS 14 or later and a full Xcode installation that includes Swift 6.
 
 ```sh
-git clone https://github.com/zhaoyiming/AIprogress.git
-cd AIprogress
-open AIprogress.xcodeproj
+git clone https://github.com/zhaoyiming/QuotaGlance.git
+cd QuotaGlance
+open QuotaGlance.xcodeproj
 ```
 
-1. In **Signing & Capabilities**, choose the same development team for `AIprogress`, `QuotaWidget` and `PlanQuery`. No team is preset.
+1. In **Signing & Capabilities**, choose the same development team for `QuotaGlance`, `QuotaWidget` and `PlanQuery`. No team is preset.
 2. Quit an older copy before updating. From the repository root, run `LOCAL_COMPACT=1 ./scripts/install.sh`. The script builds for your Mac, verifies signatures and installs to `/Applications`.
-3. Enable providers in the app. Right-click the desktop, select **Edit Widgets**, then search for **AIprogress**.
+3. Enable providers in the app. Right-click the desktop, select **Edit Widgets**, then search for **QuotaGlance**.
+
+**Upgrading from AIprogress?** Quit the old app and run the installer above. QuotaGlance keeps the existing app and widget identifiers, settings, and Keychain group. The installer moves the previous app to the Trash after a successful upgrade.
 
 For DeepSeek, paste a key from the [DeepSeek console](https://platform.deepseek.com/) and select **验证并保存**. The app replaces the saved key only after a successful balance check. Leave the field empty and select **测试连接** to test the saved key.
 
@@ -71,7 +73,7 @@ LOCAL_COMPACT=1 NO_SIGN=1 ./scripts/build.sh
 ./scripts/widget-preview.sh
 ```
 
-`swift build` compiles QuotaCore. `build.sh` builds the app and extension in `dist/AIprogress.app`. Unsigned builds only check compilation. Installing the widget requires signing. [Preview source](scripts/WidgetPreview/main.swift)
+`swift build` compiles QuotaCore. `build.sh` builds the app and extension in `dist/QuotaGlance.app`. Unsigned builds only check compilation. Installing the widget requires signing. [Preview source](scripts/WidgetPreview/main.swift)
 
 ## Credits and license
 

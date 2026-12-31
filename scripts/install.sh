@@ -15,8 +15,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-APP_BUNDLE_NAME="AIprogress.app"
+APP_BUNDLE_NAME="QuotaGlance.app"
 DEST="/Applications/$APP_BUNDLE_NAME"
+LEGACY="/Applications/AIprogress.app"
+BUNDLE_ID="io.github.zhaoyiming.AIprogress"
 
 # 先构建，dist/ 里的产物由 build.sh 负责生成与清理扩展属性
 "$ROOT/scripts/build.sh"
@@ -32,26 +34,36 @@ if [[ -n "${NO_SIGN:-}" ]]; then
   exit 1
 fi
 codesign --verify --deep --strict "$SOURCE"
-if [[ -e "$DEST" || -L "$DEST" ]]; then
-  if [[ -L "$DEST" || "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$DEST/Contents/Info.plist")" != io.github.zhaoyiming.AIprogress ]]; then
+[[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$SOURCE/Contents/Info.plist")" == "$BUNDLE_ID" ]]
+# Keep a single registered widget when upgrading from the former app name.
+previous=""
+for candidate in "$DEST" "$LEGACY"; do
+  [[ -e "$candidate" || -L "$candidate" ]] || continue
+  if [[ -L "$candidate" || "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$candidate/Contents/Info.plist" 2>/dev/null || true)" != "$BUNDLE_ID" ]]; then
+    [[ "$candidate" == "$LEGACY" ]] && continue
     echo "目标位置已有其他应用或链接，取消安装。"
     exit 1
   fi
-  if pgrep -x AIprogress >/dev/null; then
-    echo "请先退出 AIprogress，再运行安装脚本。"
+  if [[ -n "$previous" ]]; then
+    echo "同时发现两份安装。请先移走旧版 AIprogress.app，再重新安装。"
     exit 1
   fi
+  previous="$candidate"
+done
+if [[ -n "$previous" ]] && { pgrep -x AIprogress >/dev/null || pgrep -x QuotaGlance >/dev/null; }; then
+  echo "请先退出 QuotaGlance 或旧版 AIprogress，再运行安装脚本。"
+  exit 1
 fi
-stage="$(mktemp -d /Applications/.AIprogress.XXXXXX)"
+stage="$(mktemp -d /Applications/.QuotaGlance.XXXXXX)"
 ditto "$SOURCE" "$stage/$APP_BUNDLE_NAME"
 codesign --verify --deep --strict "$stage/$APP_BUNDLE_NAME"
-if [[ -e "$DEST" ]]; then mv "$DEST" "$stage/previous.app"; fi
+if [[ -n "$previous" ]]; then mv "$previous" "$stage/previous.app"; fi
 if ! mv "$stage/$APP_BUNDLE_NAME" "$DEST"; then
-  if [[ -d "$stage/previous.app" ]]; then mv "$stage/previous.app" "$DEST"; fi
+  if [[ -d "$stage/previous.app" ]]; then mv "$stage/previous.app" "$previous"; fi
   exit 1
 fi
 if [[ -d "$stage/previous.app" ]]; then
-  mv "$stage/previous.app" "$HOME/.Trash/AIprogress-$(date +%s).app" || echo "上个版本保留在 $stage"
+  mv "$stage/previous.app" "$HOME/.Trash/$(basename "$previous" .app)-$(date +%s).app" || echo "上个版本保留在 $stage"
 fi
 rmdir "$stage" 2>/dev/null || true
 

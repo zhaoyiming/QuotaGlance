@@ -40,7 +40,7 @@ enum QuotaEntryPoint {
     @MainActor static func main() {
         let args = CommandLine.arguments
         guard args.dropFirst().first == "--desktop-refresh-once" else {
-            AIprogressApp.main()
+            QuotaGlanceApp.main()
             return
         }
         guard args.count == 3, let id = UUID(uuidString: args[2]),
@@ -58,7 +58,7 @@ enum QuotaEntryPoint {
     }
 }
 
-struct AIprogressApp: App {
+struct QuotaGlanceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var environment = AppEnvironment()
 
@@ -68,7 +68,7 @@ struct AIprogressApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("AIprogress") {
+        WindowGroup("QuotaGlance") {
             DashboardView()
                 .environment(environment)
                 .onOpenURL { url in

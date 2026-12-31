@@ -1,8 +1,8 @@
-# AIprogress
+# QuotaGlance
 
 [English](README.md) · **简体中文**
 
-在 Mac 桌面查看 Codex 和 Antigravity 的剩余额度、重置时间，以及 DeepSeek API 余额。支持小号和中号原生小组件。
+在 Mac 桌面一眼看清 Codex 和 Antigravity 还剩多少额度、何时重置，以及 DeepSeek 账户余额。支持小号和中号原生小组件。
 
 [安装](#安装)　·　[数据来源](#数据来源)　·　[桌面刷新](#桌面刷新)　·　[重置通知](#codex-系统通知)　·　[凭据与隐私](#凭据与隐私)　·　[开发与验证](#开发与验证)
 
@@ -27,14 +27,16 @@
 需要 macOS 14 或更高版本，以及带 Swift 6 工具链的完整 Xcode。当前提供源码，供本机编译使用。
 
 ```sh
-git clone https://github.com/zhaoyiming/AIprogress.git
-cd AIprogress
-open AIprogress.xcodeproj
+git clone https://github.com/zhaoyiming/QuotaGlance.git
+cd QuotaGlance
+open QuotaGlance.xcodeproj
 ```
 
-1. 在 Xcode 的 **Signing & Capabilities** 中，为 `AIprogress`、`QuotaWidget` 和 `PlanQuery` 三个 target 选择自己的同一个开发团队。仓库没有预填签名信息。
-2. 回到终端，在仓库目录运行 `LOCAL_COMPACT=1 ./scripts/install.sh`。脚本按本机架构构建、验证签名并安装到 `/Applications`。更新时请先退出旧版 AIprogress。
-3. 在应用中启用需要的数据源。右键点按桌面，选择**编辑小组件**，搜索 **AIprogress** 并添加。
+1. 在 Xcode 的 **Signing & Capabilities** 中，为 `QuotaGlance`、`QuotaWidget` 和 `PlanQuery` 三个 target 选择自己的同一个开发团队。仓库没有预填签名信息。
+2. 回到终端，在仓库目录运行 `LOCAL_COMPACT=1 ./scripts/install.sh`。脚本按本机架构构建、验证签名并安装到 `/Applications`。更新时请先退出旧版。
+3. 在应用中启用需要的数据源。右键点按桌面，选择**编辑小组件**，搜索 **QuotaGlance** 并添加。
+
+**从 AIprogress 升级**时，先退出旧版，再运行上面的安装脚本。QuotaGlance 沿用原来的应用和小组件标识、设置目录及钥匙串访问组。安装成功后，脚本会把旧应用移到废纸篓。
 
 ## 桌面刷新
 
@@ -85,7 +87,7 @@ LOCAL_COMPACT=1 NO_SIGN=1 ./scripts/build.sh
 ./scripts/widget-preview.sh
 ```
 
-`swift build` 编译共享模块 QuotaCore。`build.sh` 构建完整应用和扩展，输出到 `dist/AIprogress.app`。未签名构建仅用于编译验证，实际添加小组件需要签名。预览图由 `scripts/WidgetPreview/main.swift` 渲染。
+`swift build` 编译共享模块 QuotaCore。`build.sh` 构建完整应用和扩展，输出到 `dist/QuotaGlance.app`。未签名构建仅用于编译验证，实际添加小组件需要签名。预览图由 `scripts/WidgetPreview/main.swift` 渲染。
 
 ## 致谢与许可
 

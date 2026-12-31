@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
-	<string>AIprogress</string>
+	<string>QuotaGlance</string>
 	<key>CFBundleExecutable</key>
 	<string>QuotaWidget</string>
 	<key>CFBundleIdentifier</key>

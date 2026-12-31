@@ -9,7 +9,7 @@
 #   ./scripts/verify.sh test       # 只跑全量测试
 #   ./scripts/verify.sh build      # 只做 release 构建安装
 #
-# AIprogress 的测试只有自定义执行器（`./scripts/test.sh`），全部跑完不到 1 秒，
+# QuotaGlance 的测试只有自定义执行器（`./scripts/test.sh`），全部跑完不到 1 秒，
 # 没有「只跑改动涉及模块」的 affected 模式，fast 也直接跑全量。
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,10 +1,10 @@
 #!/bin/bash
 #
-# 构建 AIprogress.app（内含 QuotaWidget 小组件扩展）。
+# 构建 QuotaGlance.app（内含 QuotaWidget 小组件扩展）。
 #
 # 需要 Xcode。小组件扩展必须由 Apple 签发的证书签名才会被系统加载，
 # 未签名 / ad-hoc 的扩展会被 pluginkit 静默忽略。
-# 在 Xcode 里登录免费 Apple ID 并给两个 target 选好 Team 后即可构建。
+# 在 Xcode 里登录免费 Apple ID 并给三个 target 选好 Team 后即可构建。
 #
 # 用法：
 #   TEAM_ID=ABCDE12345 ./scripts/build.sh   # 指定开发团队构建（推荐）
@@ -20,8 +20,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PROJECT="AIprogress.xcodeproj"
-SCHEME="AIprogress"
+PROJECT="QuotaGlance.xcodeproj"
+SCHEME="QuotaGlance"
 CONFIGURATION="${CONFIGURATION:-Release}"
 # 构建目录刻意放在仓库外。仓库在 iCloud 同步的「桌面」里时，
 # FileProvider 会给产物附加 com.apple.fileprovider.* / decmpfs 扩展属性，
@@ -29,7 +29,7 @@ CONFIGURATION="${CONFIGURATION:-Release}"
 DERIVED="${BUILD_DIR:-$HOME/Library/Caches/AIprogress/xcode}"
 DIST="$ROOT/dist"
 LOG="$DERIVED/xcodebuild.log"
-APP_BUNDLE_NAME="AIprogress.app"
+APP_BUNDLE_NAME="QuotaGlance.app"
 
 if ! command -v xcodebuild >/dev/null 2>&1; then
   echo "找不到 xcodebuild，请先安装 Xcode。" >&2
@@ -85,6 +85,7 @@ elif [ -f "$BUILD_STATE" ]; then
 else
   previous=0
   for plist in "/Applications/$APP_BUNDLE_NAME/Contents/Info.plist" \
+               "/Applications/AIprogress.app/Contents/Info.plist" \
                "$DIST/$APP_BUNDLE_NAME/Contents/Info.plist"; do
     [ -f "$plist" ] || continue
     candidate="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist" 2>/dev/null || true)"
@@ -121,7 +122,7 @@ if [[ "$status" -ne 0 ]]; then
   exit 1
 fi
 
-BUILT="$DERIVED/Build/Products/$CONFIGURATION/AIprogress.app"
+BUILT="$DERIVED/Build/Products/$CONFIGURATION/QuotaGlance.app"
 if [ ! -d "$BUILT" ]; then
   echo "构建失败：找不到 $BUILT" >&2
   exit 1

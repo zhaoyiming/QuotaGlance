@@ -109,7 +109,7 @@ struct QuotaWidget: Widget {
         ) { entry in
             QuotaWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("AIprogress")
+        .configurationDisplayName("QuotaGlance")
         .description("查看 Codex、Antigravity 额度与 DeepSeek 余额。中号总览还显示 Tibo 的额度与重置预告。")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

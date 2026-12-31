@@ -17,7 +17,7 @@
                BlueprintIdentifier = "A5A0AA9F4FB5BC8D9254438A"
                BuildableName = "QuotaWidget.appex"
                BlueprintName = "QuotaWidget"
-               ReferencedContainer = "container:AIprogress.xcodeproj">
+               ReferencedContainer = "container:QuotaGlance.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -46,7 +46,7 @@
             BlueprintIdentifier = "A5A0AA9F4FB5BC8D9254438A"
             BuildableName = "QuotaWidget.appex"
             BlueprintName = "QuotaWidget"
-            ReferencedContainer = "container:AIprogress.xcodeproj">
+            ReferencedContainer = "container:QuotaGlance.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,7 +62,7 @@
             BlueprintIdentifier = "A5A0AA9F4FB5BC8D9254438A"
             BuildableName = "QuotaWidget.appex"
             BlueprintName = "QuotaWidget"
-            ReferencedContainer = "container:AIprogress.xcodeproj">
+            ReferencedContainer = "container:QuotaGlance.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

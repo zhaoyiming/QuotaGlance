@@ -17,7 +17,7 @@ struct QuotaWidgetEntryView: View {
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(entry.balance == nil ? "AIprogress" : "DeepSeek")
+                    Text(entry.balance == nil ? "QuotaGlance" : "DeepSeek")
                         .font(.headline)
                     Spacer()
                     Button(intent: RefreshQuotaIntent()) {

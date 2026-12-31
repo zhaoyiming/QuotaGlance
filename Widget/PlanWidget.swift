@@ -44,7 +44,7 @@ struct PlanWidget: View {
                 Spacer(minLength: 2)
             }
             if snapshot.rows.isEmpty {
-                Text("请打开AIprogress检查登录")
+                Text("请打开 QuotaGlance 检查登录")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 2)
             }

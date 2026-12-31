@@ -361,7 +361,7 @@ actor ResetNoticeReader {
     private static func read(_ endpoint: Endpoint, session: URLSession) async -> Response {
         let url = ResetNotice.sourceURL.appendingPathComponent("api").appendingPathComponent(endpoint.rawValue)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
-        request.setValue("AIprogress/1.0 (+https://github.com/zhaoyiming/AIprogress)", forHTTPHeaderField: "User-Agent")
+        request.setValue("QuotaGlance/1.0 (+https://github.com/zhaoyiming/QuotaGlance)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await session.data(for: request)
